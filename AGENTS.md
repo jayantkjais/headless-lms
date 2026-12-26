@@ -10,6 +10,7 @@ see root level package.json
 
 - Read [this](docs/architecture.md)
 - How commands and queries are built is [the API design](docs/api-design.md). That doc is the source of truth for reads and writes.
+- The API describes the domain, not a screen. Before you open an issue or propose a change to the API, check it against [rule 6](docs/api-design.md#rule-6-the-api-describes-the-domain-not-a-screen): no endpoint, parameter, filter or field exists because one page needs it, a list is never called to be counted, and counts come from a summary endpoint.
 - Don't make edits to this file unless explicitly told so.
 
 ### Domain docs

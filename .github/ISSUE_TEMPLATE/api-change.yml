@@ -1,0 +1,37 @@
+name: API change
+description: Propose a new endpoint, parameter or field, or a change to an existing one.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        The API describes the domain, not a screen. Please read [rule 6 of the API design](https://github.com/mdwt/headless-lms/blob/main/docs/api-design.md#rule-6-the-api-describes-the-domain-not-a-screen) before you fill this in. What one page needs in order to be drawn is worked out in the app, from the resources the API already returns.
+  - type: textarea
+    id: need
+    attributes:
+      label: What is the need in the domain?
+      description: Describe what a client has to know or do, without naming a page, a tab, a card or an app. It should make sense to a client that has no screens.
+      placeholder: A client needs to know how many of their courses a learner has completed.
+    validations:
+      required: true
+  - type: input
+    id: resource
+    attributes:
+      label: Which resource is it about, and which context owns it?
+      description: The contexts are listed in docs/domain.
+      placeholder: A learner's progress, owned by the progress context
+    validations:
+      required: true
+  - type: textarea
+    id: change
+    attributes:
+      label: What should change in the API?
+      description: A filter on a list is a field of the resource that the list returns. Counts and totals come from a summary endpoint, never from a list.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What can a client do today?
+      description: Name the endpoints that come closest, and say what is missing from them.
+    validations:
+      required: true

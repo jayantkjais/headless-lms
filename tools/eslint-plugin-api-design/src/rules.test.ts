@@ -984,3 +984,174 @@ tester.run("strict-request-body", plugin.rules["strict-request-body"], {
     },
   ],
 });
+
+const text = { type: "string" };
+const pageOf = (properties: object) => ({
+  type: "object",
+  properties: {
+    rows: { type: "array", items: { type: "object", properties } },
+    total: { type: "integer" },
+  },
+});
+const listSpec = (row: object, parameters: Record<string, object>, body: object = pageOf(row)) => ({
+  paths: {
+    "/api/communities/{communityId}/courses": {
+      get: {
+        parameters: Object.entries(parameters).map(([name, schema]) => ({
+          name,
+          in: "query",
+          schema,
+        })),
+        responses: { "200": { content: { "application/json": { schema: body } } } },
+      },
+    },
+  },
+});
+const courseRow = {
+  id: text,
+  status: { type: "string", enum: ["draft", "published"] },
+  progress: { type: "object", nullable: true, properties: { percent: { type: "integer" } } },
+  author: { type: "object", properties: { id: text, name: text } },
+  activity: { type: "object", properties: { id: text, moduleId: text } },
+  events: { type: "array", items: text },
+  mentions: { type: "array", items: { type: "object", properties: { orgUserId: text } } },
+};
+const listRoute = `r.route({ method: "GET", url: "/api/communities/:communityId/courses", schema: { querystring: CoursesQuery }, handler: async (req) => queries.listCourses(req.query) });`;
+const listUrl = "/api/communities/:communityId/courses";
+
+tester.run("list-filters", plugin.rules["list-filters"], {
+  valid: [
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(courseRow, {
+            page: { type: "integer" },
+            pageSize: { type: "integer" },
+            search: text,
+            sort: text,
+            status: {
+              anyOf: [
+                text,
+                { type: "array", items: { type: "string", enum: ["draft", "published"] } },
+              ],
+            },
+          }),
+        },
+      ],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(courseRow, {
+            ids: text,
+            author: text,
+            authorId: text,
+            moduleId: text,
+            event: text,
+          }),
+        },
+      ],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(courseRow, { permitted: { type: "boolean" } }),
+          exceptions: [
+            { url: listUrl, parameters: ["permitted"], reason: "the caller's own permission" },
+          ],
+        },
+      ],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(
+            {},
+            { type: { type: "string", enum: ["post", "comment"] } },
+            {
+              type: "array",
+              items: {
+                oneOf: [
+                  {
+                    type: "object",
+                    properties: { type: { type: "string", enum: ["post"] } },
+                  },
+                  {
+                    type: "object",
+                    properties: { type: { type: "string", enum: ["comment"] } },
+                  },
+                ],
+              },
+            },
+          ),
+        },
+      ],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec({}, { days: { type: "integer" } }, { type: "object", properties: {} }),
+        },
+      ],
+    },
+    {
+      code: `r.route({ method: "POST", url: "/api/unknown", schema: { querystring: AnyQuery }, handler: async () => {} });`,
+      options: [{ spec: listSpec(courseRow, {}) }],
+    },
+  ],
+  invalid: [
+    {
+      code: listRoute,
+      options: [{ spec: listSpec(courseRow, { permitted: { type: "boolean" } }) }],
+      errors: [{ messageId: "notAField", data: { url: listUrl, parameter: "permitted" } }],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(courseRow, {
+            progress: { type: "string", enum: ["not_started", "completed"] },
+          }),
+        },
+      ],
+      errors: [{ messageId: "notAField", data: { url: listUrl, parameter: "progress" } }],
+    },
+    {
+      code: listRoute,
+      options: [
+        { spec: listSpec(courseRow, { status: { type: "string", enum: ["draft", "popular"] } }) },
+      ],
+      errors: [{ messageId: "notAField", data: { url: listUrl, parameter: "status" } }],
+    },
+    {
+      code: listRoute,
+      options: [{ spec: listSpec(courseRow, { orgUserId: text }) }],
+      errors: [{ messageId: "notAField", data: { url: listUrl, parameter: "orgUserId" } }],
+    },
+    {
+      code: listRoute,
+      options: [
+        {
+          spec: listSpec(courseRow, { status: text }),
+          exceptions: [
+            { url: listUrl, parameters: ["status", "granted"], reason: "no longer true" },
+          ],
+        },
+      ],
+      errors: [
+        { messageId: "unused", data: { url: listUrl, parameter: "status" } },
+        { messageId: "unused", data: { url: listUrl, parameter: "granted" } },
+      ],
+    },
+    {
+      code: `r.route({ method: "GET", url: "/api/unknown", schema: { querystring: AnyQuery }, handler: async () => {} });`,
+      options: [{ spec: listSpec(courseRow, {}) }],
+      errors: [{ messageId: "notInSpec", data: { url: "/api/unknown" } }],
+    },
+  ],
+});

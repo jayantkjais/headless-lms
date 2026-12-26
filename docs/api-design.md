@@ -16,7 +16,7 @@ Inside a context we separate writes from reads the way CQRS does, with commands 
 
 In this document, an **aggregate** is the business data a context owns and enforces its rules on, like a member or a grant. It doesn't have to be a class with methods in the code. It's whatever a command loads to make a business decision and then saves.
 
-A **DTO** is a read-only copy of data shaped for a caller, like a row in a member list with a name and photo joined in. You can show a DTO, but you can't save it, and you can't make a business decision from it. To change something, load the aggregate through its context's command.
+A **DTO** is a read-only copy of a resource's data with the related data joined in, like a row in a member list with a name and photo. You can show a DTO, but you can't save it, and you can't make a business decision from it. To change something, load the aggregate through its context's command.
 
 A **query** is a read on the query path. It returns DTOs and never writes. It may join other contexts' tables to fill in things like names and photos, and nothing it returns is used for a business decision.
 
@@ -86,7 +86,7 @@ flowchart LR
 
 **Commands** change state, like "invite member" or "complete lesson". They go through the domain: they load the aggregate, check the rules, save, and maybe emit an event. They're where the invariants live, so they stay strictly inside one context.
 
-**Queries** only read, like "list team members with names". They have no rules to protect, so they don't need aggregates. A query is one SQL statement that joins whatever it needs and returns a flat DTO shaped for the caller.
+**Queries** only read, like "list team members with names". They have no rules to protect, so they don't need aggregates. A query is one SQL statement that joins the data related to the resource and returns it as a flat DTO, in the same shape for every caller.
 
 In practice, the light version is just that split in the same database, with the same tables.
 
@@ -192,7 +192,7 @@ return people.sort(byName).slice(page * size, (page + 1) * size);  // sort and p
 
 **Rule.** A query never runs INSERT, UPDATE or DELETE, and it holds no business rules.
 
-The important fact here is that a query never writes any data, and it doesn't own any business rules. A query joins data to provide the caller with the data it needs. This means a query doesn't work out for itself what that data means. Any business rule must go through the domain ports (i.e. the service implementation), which makes it paramount to know whether a read is a simple query to display data, or a lookup to check a rule.
+The important fact here is that a query never writes any data, and it doesn't own any business rules. A query joins data to return a resource together with the data related to it. This means a query doesn't work out for itself what that data means. Any business rule must go through the domain ports (i.e. the service implementation), which makes it paramount to know whether a read is a simple query to display data, or a lookup to check a rule.
 
 A good example of the difference is finding a resource by ID to check rules in a business process, and finding a resource by ID to display its details in a client app:
 
@@ -233,14 +233,48 @@ The command that deleted the parent still emits its own event.
 
 What the foreign key should do depends on what the row means without its parent. A row that means nothing on its own should cascade, and a row that should outlive its parent should keep existing with its reference set to null. Use restrict only where the row has to stop the parent from being deleted.
 
+### Rule 6: the API describes the domain, not a screen
+
+**Rule.** Every endpoint, parameter and field describes the domain, and makes sense to a client that has no screens at all. What one screen needs, the app works out from the resources the API returns.
+
+Headless LMS is a headless API. The same endpoints serve the web apps, MCP tools, import scripts and clients that other people build, and those clients don't share any screens. When an endpoint is shaped to fill one page, every other client has to understand that page before it can use the endpoint, and the API has to change each time the page does. It also makes the API larger for everyone who has to read it. An AI agent reads the description of every parameter before it makes a call, so each one that exists only for a page costs it tokens and gives it one more thing to get wrong.
+
+In practice this means three things:
+
+- **A list endpoint is a list of a resource.** It is filtered, sorted and paged on the resource it returns. A filter is a field of that resource, such as the status or the category of a course. The `total` that comes with a page is there so that a client can page through the list.
+- **Counts and totals come from a summary endpoint.** The summary belongs to the context that owns what is being counted, and returns the numbers in one read. A list is never called just to count it, and it never gets a filter so that its `total` can fill in a number somewhere.
+- **An app puts its own screens together.** When a page shows three resources, the app reads three resources. How they are grouped, labelled and counted on the page is the app's decision, and it stays in the app.
+
+Joining related data into a resource, as rule 3 describes, is still right. A comment has an author in every client, so the author's name belongs on the comment. The number on a tab exists only in the app that has the tab.
+
+**The test.** Describe the change without naming a page, a tab, a card or an app. "Keep the courses that are published" passes, because being published is part of what a course is. "Fill in the numbers on the course tabs" doesn't pass. When a change can't be described without the screen, look for the need in the domain behind it, such as knowing how many of their courses a learner has completed, and design the endpoint for that need. If there is no such need, the change belongs in the app.
+
+**Allowed.** A list filtered on a field of its own resource, and a summary from the context that owns the numbers:
+
+```
+GET /api/courses?status=published        → a page of courses, filtered on the course's own status
+GET /api/member/progress/summary         → { total, notStarted, inProgress, completed }, from the progress context
+```
+
+**Forbidden.** A filter that exists to fill in a number, and an endpoint named after a page:
+
+```
+GET /api/courses?tab=completed&pageSize=1   → forbidden: called only to read `total` for a tab
+GET /api/lesson-page/:activityId            → forbidden: one page's data, which the app reads from the resources
+```
+
+`pnpm lint` checks this for lists. Every filter of a list endpoint has to be a field of the resource the list returns, and a filter that isn't one fails unless `.eslintrc.cjs` names it as an exception with its reason. The exceptions named there today are older than this rule. They stay so that existing clients keep working, and they are not examples to follow.
+
 ### The short rule for agents
 
-> Commands stay inside one context and go through its domain. Queries may join across contexts, but they never write and hold no business rules.
+> Commands stay inside one context and go through its domain. Queries may join across contexts, but they never write and hold no business rules. The API describes the domain, never a screen.
 
 - A POST, PUT, PATCH or DELETE route, and an MCP tool that writes, calls one context's command. That command writes only its own context's tables.
 - A GET route, and an MCP tool that reads, calls one query and no service. The query may join any context's tables in SQL.
 - `pnpm lint` checks both, and names each route or tool that is an exception with its reason.
 - Queries contain no INSERT, UPDATE or DELETE.
+- An endpoint, a parameter or a field makes sense without naming a page, a tab, a card or an app. If it doesn't, it belongs in the app.
+- A list is filtered only on fields of the resource it returns, and `pnpm lint` checks that. Counts and totals come from a summary endpoint of the context that owns them, never from a list that is called to be counted.
 
 ## How this looks in the API
 
@@ -248,7 +282,7 @@ Giving every context a query side raises a few practical questions. How does a r
 
 ### One version of each resource
 
-There aren't two versions of each resource. The split follows the HTTP method instead: a GET goes to a query, and a POST, PUT, PATCH or DELETE goes to the service. An MCP tool follows the same split by whether it reads or writes. Each GET endpoint returns whatever shape that resource should have for API callers, which is the enriched one, with the related data already joined in. So there's no separate "raw" list next to an "enriched" list.
+There aren't two versions of each resource. The split follows the HTTP method instead: a GET goes to a query, and a POST, PUT, PATCH or DELETE goes to the service. An MCP tool follows the same split by whether it reads or writes. Each GET endpoint returns its resource in one shape, which is the enriched one, with the related data already joined in. That shape comes from what the resource is in the domain, so it's the same for every caller and no app gets a version of its own (rule 6). So there's no separate "raw" list next to an "enriched" list.
 
 Here's how it looks for the people in an org:
 
@@ -293,4 +327,4 @@ A GET that returns no stored data of an organization is not a query, and the lin
 
 ## In short
 
-Writes stay inside the context that owns the data, while reads may join across contexts to return complete rows.
+Writes stay inside the context that owns the data, while reads may join across contexts to return complete rows. The API describes the domain and not a screen: lists return resources, summaries return counts, and each app works out what its own screens need.

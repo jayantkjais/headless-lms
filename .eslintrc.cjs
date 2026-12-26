@@ -217,6 +217,113 @@ const WRITE_EXCEPTIONS = [
   },
 ];
 
+const OPENAPI_SPEC = "packages/sdk/openapi.json";
+const CALLER_READ =
+  "whether the caller holds the read permission on the row, or sees it only another way; the row does not carry it";
+const CALLER_GRANT =
+  "whether an active grant opens the row to the caller; the row does not carry it";
+const MEMBER_PICKING =
+  "shaped by a member picker: `notInSpace` keeps the people who can still be placed in a space, and `excluding` leaves out people already chosen";
+const LIST_FILTER_EXCEPTIONS = [
+  {
+    url: "/api/courses",
+    parameters: ["progress"],
+    reason:
+      "shaped by a screen: the three states are worked out from the caller's `progress`, whose fields are a percent, counts and dates, to fill the tabs and counts of a course page",
+  },
+  { url: "/api/courses", parameters: ["granted"], reason: CALLER_GRANT },
+  { url: "/api/courses", parameters: ["permitted"], reason: CALLER_READ },
+  { url: "/api/downloads", parameters: ["granted"], reason: CALLER_GRANT },
+  { url: "/api/downloads", parameters: ["permitted"], reason: CALLER_READ },
+  { url: "/api/communities", parameters: ["permitted"], reason: CALLER_READ },
+  { url: "/api/events", parameters: ["permitted"], reason: CALLER_READ },
+  {
+    url: "/api/events",
+    parameters: ["from", "to"],
+    reason: "a time range over the event's own `startsAt` and `endsAt`",
+  },
+  {
+    url: "/api/events",
+    parameters: ["when"],
+    reason: "compares the event's own `endsAt` with the time of the request",
+  },
+  {
+    url: "/api/communities/:communityId/members",
+    parameters: ["notInSpace", "excluding"],
+    reason: MEMBER_PICKING,
+  },
+  {
+    url: "/api/communities/:communityId/members/contacts",
+    parameters: ["notInSpace", "excluding"],
+    reason: MEMBER_PICKING,
+  },
+  {
+    url: "/api/communities/:communityId/posts",
+    parameters: ["flagged"],
+    reason:
+      "whether the post has an open flag; flags are read through the flags list, so the post does not carry them",
+  },
+  {
+    url: "/api/communities/:communityId/chats",
+    parameters: ["with"],
+    reason: "the other person in a direct chat, one of the row's `participants`",
+  },
+  {
+    url: "/api/comments",
+    parameters: ["flagged"],
+    reason: "whether the row's own `flags` holds any",
+  },
+  {
+    url: "/api/comments",
+    parameters: ["orgUserId"],
+    reason: "the person who wrote the comment, `author.id` on the row",
+  },
+  {
+    url: "/api/entitlements",
+    parameters: ["expiresBefore"],
+    reason: "a time limit on the grant's own `expiresAt`",
+  },
+  {
+    url: "/api/entitlements/series",
+    parameters: ["days", "contentId"],
+    reason:
+      "not a list of a resource: it returns the number of new grants for each day, `days` sets how many days, and `contentId` names the item whose grants are counted",
+  },
+  {
+    url: "/api/member/notifications",
+    parameters: ["unread"],
+    reason: "whether the row's own `readAt` is empty",
+  },
+  {
+    url: "/api/member/notifications",
+    parameters: ["includeOrg"],
+    reason:
+      "widens `communityId` to the notifications that belong to no community, so one read returns both; it names no field",
+  },
+  {
+    url: "/api/organizations/people",
+    parameters: ["team"],
+    reason: "the `team` flag of the roles the person holds; the row carries the roles without it",
+  },
+  {
+    url: "/api/organizations/people",
+    parameters: ["withoutAccessTo"],
+    reason:
+      "shaped by choosing whom to grant an item to: keeps the people no active grant opens it to, which the row does not carry",
+  },
+  {
+    url: "/api/organizations/roles",
+    parameters: ["grantable"],
+    reason:
+      "shaped by choosing a role for an API key: compares the role's `permissions` with the ones the caller holds",
+  },
+  {
+    url: "/api/assets",
+    parameters: ["downloadable"],
+    reason: "whether the row's own `downloadUrl` is set, for choosing a file to attach",
+  },
+];
+
 const sqlTablesRule = (allow, reason) => ["error", { tables: TABLE_MODULES, allow, reason }];
 
 const REPOSITORY_FOLDERS = ["identity", "organizations", "discussion", "automations"];
@@ -657,6 +764,16 @@ module.exports = {
       rules: {
         "api-design/get-calls-one-query": ["error", { exceptions: READ_EXCEPTIONS }],
         "api-design/command-not-query": ["error", { exceptions: WRITE_EXCEPTIONS }],
+      },
+    },
+    {
+      files: [`${ROUTES}/**/*.ts`],
+      excludedFiles: ["**/*.test.ts"],
+      rules: {
+        "api-design/list-filters": [
+          "error",
+          { spec: path.join(__dirname, OPENAPI_SPEC), exceptions: LIST_FILTER_EXCEPTIONS },
+        ],
       },
     },
     {

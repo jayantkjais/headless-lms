@@ -17,5 +17,6 @@ module.exports = {
     "write-in-unit-of-work": require("./write-in-unit-of-work.cjs"),
     "no-pool-read-in-transaction": require("./no-pool-read-in-transaction.cjs"),
     "strict-request-body": require("./strict-request-body.cjs"),
+    "list-filters": require("./list-filters.cjs"),
   },
 };

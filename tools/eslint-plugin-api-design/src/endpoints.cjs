@@ -468,4 +468,4 @@ const commandNotQuery = endpointRule({
   },
 });
 
-module.exports = { getCallsOneQuery, commandNotQuery };
+module.exports = { getCallsOneQuery, commandNotQuery, propertyOf, stringOf };
